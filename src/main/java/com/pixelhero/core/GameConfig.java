@@ -3,6 +3,8 @@ package com.pixelhero.core;
 public final class GameConfig {
     private static final GameConfig INSTANCE = new GameConfig();
 
+    public final double PRINCESS_MARGIN = 40;
+
     public final double W = 960, H = 540;
 
     public final double HERO_SPEED = 200;
@@ -15,10 +17,11 @@ public final class GameConfig {
     public final double FIREBALL_SPEED = 240;
 
     public final double BOSS_FIREBALL_RADIUS = 16; // bigger
-    public final double BOSS_FIREBALL_SPEED  = 320;
+    public final double BOSS_FIREBALL_SPEED  = 240;
+    public final double BOSS_INITIAL_DELAY = 2.0; // seconds before first shot
 
     public final double MONSTER_COOLDOWN = 1.2;
-    public final double BOSS_COOLDOWN    = 0.65;
+    public final double BOSS_COOLDOWN    = 0.9;
 
     public final int MONSTERS_TOTAL = 5;
 

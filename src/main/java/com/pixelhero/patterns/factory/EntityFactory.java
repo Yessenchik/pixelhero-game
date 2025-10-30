@@ -19,7 +19,11 @@ public class EntityFactory {
         return new Boss(p[0], p[1], GameConfig.get().BOSS_RADIUS, new BossShooting());
     }
     public static Princess princess(double w, double h) {
-        var p = RandomPosition.any(w, h, 60);
-        return new Princess(p[0], p[1], 14);
+        double r = 14;
+        double m = GameConfig.get().PRINCESS_MARGIN;
+        // fixed top-right corner (inside the bounds)
+        double x = w - m;
+        double y = m;
+        return new Princess(x, y, r);
     }
 }
