@@ -15,6 +15,8 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.paint.Color;
 
+import com.pixelhero.patterns.visitor.OnTouch;
+
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -77,15 +79,17 @@ public class Game {
 
         bus.subscribe(e -> {
             if (e instanceof GameEvent.MonsterDefeated m) {
+                currentMonster = null;                  // <- important: remove defeated one
                 defeated = m.defeatedCount();
                 if (defeated < C.MONSTERS_TOTAL) {
-                    spawnNextMonster();
+                    spawnNextMonster();                 // spawn monster #2..#5
                 } else {
-                    spawnBossOnly();
+                    spawnBossOnly();                    // after 5th, spawn boss
                 }
             } else if (e instanceof GameEvent.HeroHit) {
                 state = GameState.LOST;
             } else if (e instanceof GameEvent.BossDefeated) {
+                boss = null;
                 if (princess != null) princess.setLocked(false);
                 sayPrincess("i am free!");
                 state = GameState.RUNNING;
@@ -198,19 +202,18 @@ public class Game {
             }
         }
 
-        if (currentMonster != null && hero.hits(currentMonster)){
-            currentMonster = null;
-            bus.publish(new GameEvent.MonsterDefeated(defeated + 1));
-        }
+        var touch = new OnTouch(
+                hero,
+                bus,
+                defeated,
+                princess != null && !princess.isLocked()
+        );
 
-        if (boss != null && hero.hits(boss)) {
-            boss = null;
-            bus.publish(new GameEvent.BossDefeated());
-        }
+        if (currentMonster != null) currentMonster.accept(touch);
+        if (boss != null)            boss.accept(touch);
+        if (princess != null)        princess.accept(touch);
 
-        if (princess != null && !princess.isLocked() && hero.hits(princess)) {
-            bus.publish(new GameEvent.PrincessSaved());
-        }
+        for (var fb : fireballs) fb.accept(touch);
 
         tSinceRandom += dt;
         if (tSinceRandom > 7.0) {

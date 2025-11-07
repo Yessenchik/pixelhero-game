@@ -1,6 +1,7 @@
 package com.pixelhero.world;
 
 import com.pixelhero.patterns.strategy.ShootingStrategy;
+import com.pixelhero.patterns.visitor.TouchVisitor;
 
 public class Monster extends CircleEntity {
     private final ShootingStrategy shooting;
@@ -9,4 +10,6 @@ public class Monster extends CircleEntity {
         this.shooting = shooting;
     }
     public ShootingStrategy shooting(){ return shooting; }
+
+    @Override public void accept(TouchVisitor v) {v.visit(this);}
 }

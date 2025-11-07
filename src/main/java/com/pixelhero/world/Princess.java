@@ -1,5 +1,7 @@
 package com.pixelhero.world;
 
+import com.pixelhero.patterns.visitor.TouchVisitor;
+
 public class Princess extends CircleEntity {
     private boolean locked = true; // locked at start
 
@@ -7,4 +9,6 @@ public class Princess extends CircleEntity {
 
     public boolean isLocked() { return locked; }
     public void setLocked(boolean locked) { this.locked = locked; }
+
+    @Override public void accept(TouchVisitor v) {v.visit(this);}
 }
