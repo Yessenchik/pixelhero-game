@@ -20,8 +20,8 @@ public class Main extends Application {
         stage.setTitle("Pixel Hero");
         stage.show();
 
-        scene.getRoot().requestFocus();   // ensure keys work
-        game.attachInput(scene);          // installs movement + global hotkeys (R, Enter)
+        scene.getRoot().requestFocus();
+        game.attachInput(scene);
         game.start();
     }
 

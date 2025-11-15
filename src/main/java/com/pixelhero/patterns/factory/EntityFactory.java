@@ -21,7 +21,6 @@ public class EntityFactory {
     public static Princess princess(double w, double h) {
         double r = 14;
         double m = GameConfig.get().PRINCESS_MARGIN;
-        // fixed top-right corner (inside the bounds)
         double x = w - m;
         double y = m;
         return new Princess(x, y, r);

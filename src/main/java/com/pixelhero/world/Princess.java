@@ -1,8 +1,7 @@
 package com.pixelhero.world;
 
 public class Princess extends CircleEntity {
-    private boolean locked = true; // locked at start
-
+    private boolean locked = true;
     public Princess(double x, double y, double r) { super(x, y, r); }
 
     public boolean isLocked() { return locked; }

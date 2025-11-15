@@ -11,7 +11,7 @@ public class MonsterShooting implements ShootingStrategy {
     private final double initialDelay;
 
     public MonsterShooting() {
-        this(2.0); // 2 seconds delay after spawn
+        this(2.0);
     }
     public MonsterShooting(double initialDelaySeconds) {
         this.initialDelay = Math.max(0.0, initialDelaySeconds);
@@ -35,8 +35,6 @@ public class MonsterShooting implements ShootingStrategy {
 
     @Override
     public double cooldownRatio() {
-        // If still in initial delay, show progress toward first shot;
-        // afterward, show regular cooldown progress.
         double c = (cd > GameConfig.get().MONSTER_COOLDOWN) ? initialDelay : GameConfig.get().MONSTER_COOLDOWN;
         double remaining = Math.max(0, cd);
         return 1.0 - Math.min(1.0, remaining / c);
