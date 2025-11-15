@@ -1,5 +1,4 @@
 package com.pixelhero.patterns.adapter;
-
 import java.util.Optional;
 
 public class ArrowKeyAdapter implements KeyAdapter {
