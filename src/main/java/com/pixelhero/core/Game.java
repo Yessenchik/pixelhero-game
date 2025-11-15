@@ -6,7 +6,12 @@ import com.pixelhero.patterns.adapter.ArrowKeyAdapter;
 import com.pixelhero.patterns.adapter.UnifiedKeyAdapter;
 import com.pixelhero.patterns.adapter.WASDKeyAdapter;
 import com.pixelhero.patterns.factory.EntityFactory;
-import com.pixelhero.world.*;
+import com.pixelhero.world.Boss;
+import com.pixelhero.world.Entity;
+import com.pixelhero.world.Fireball;
+import com.pixelhero.world.Hero;
+import com.pixelhero.world.Monster;
+import com.pixelhero.world.Princess;
 import javafx.animation.AnimationTimer;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
@@ -15,14 +20,13 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.paint.Color;
 
-import com.pixelhero.patterns.visitor.OnTouch;
-
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 public class Game {
+
     private final Canvas canvas;
     private final GraphicsContext g;
     private final GameConfig C = GameConfig.get();
@@ -40,6 +44,7 @@ public class Game {
     private InputHandler input;
     private final EventBus bus = new EventBus();
 
+    private Scene scene;
     private long lastNs = 0L;
     private AnimationTimer loop;
 
@@ -48,10 +53,12 @@ public class Game {
     private static final double LOCK_THICK = 6;
 
     private boolean hotkeysInstalled = false;
-
     private boolean introVisible = true;
-    private boolean introShown = false;     // show intro only once
-    private double btnX, btnY, btnW = 200, btnH = 48;
+    private boolean introShown = false;
+    private double btnX;
+    private double btnY;
+    private final double btnW = 200;
+    private final double btnH = 48;
 
     private static final double BUBBLE_TIME = 2.2;
     private static final double HELP_COOLDOWN = 0.7;
@@ -67,50 +74,73 @@ public class Game {
     };
     private static final String[] BOSS_RANDOM = {};
 
-    public Game(Canvas canvas){
+    public Game(Canvas canvas) {
         this.canvas = canvas;
         this.g = canvas.getGraphicsContext2D();
 
-        this.hero = EntityFactory.hero(C.W, C.H);
-        this.princess = EntityFactory.princess(C.W, C.H);
-        this.princess.setLocked(true);
+        initCoreState();
+        initEventBus();
+        layoutStartButton();
+    }
 
-        this.input = new InputHandler(hero, new UnifiedKeyAdapter(new ArrowKeyAdapter(), new WASDKeyAdapter()));
+    private void initCoreState() {
+        hero = EntityFactory.hero(C.W, C.H);
 
+        princess = EntityFactory.princess(C.W, C.H);
+        princess.setLocked(true);
+
+        input = new InputHandler(hero,
+                new UnifiedKeyAdapter(
+                        new ArrowKeyAdapter(),
+                        new WASDKeyAdapter()
+                )
+        );
+
+        fireballs.clear();
+        defeated = 0;
+        currentMonster = null;
+        boss = null;
+        bubbles.clear();
+
+        spawnNextMonster();
+        state = GameState.RUNNING;
+
+        introVisible = !introShown;
+    }
+
+    private void initEventBus() {
         bus.subscribe(e -> {
             if (e instanceof GameEvent.MonsterDefeated m) {
-                currentMonster = null;                  // <- important: remove defeated one
                 defeated = m.defeatedCount();
                 if (defeated < C.MONSTERS_TOTAL) {
-                    spawnNextMonster();                 // spawn monster #2..#5
+                    spawnNextMonster();
                 } else {
-                    spawnBossOnly();                    // after 5th, spawn boss
+                    spawnBossOnly();
                 }
             } else if (e instanceof GameEvent.HeroHit) {
                 state = GameState.LOST;
             } else if (e instanceof GameEvent.BossDefeated) {
-                boss = null;
-                if (princess != null) princess.setLocked(false);
+                if (princess != null) {
+                    princess.setLocked(false);
+                }
                 sayPrincess("i am free!");
                 state = GameState.RUNNING;
             } else if (e instanceof GameEvent.PrincessSaved) {
                 state = GameState.WON;
             }
         });
-
-        spawnNextMonster();
-        state = GameState.RUNNING;
-        layoutStartButton();
     }
 
-    public void attachInput(Scene scene){
+    public void attachInput(Scene scene) {
+        this.scene = scene;
+
         input.attach(scene);
 
         if (!hotkeysInstalled) {
             scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
                 if (e.getCode() == KeyCode.R) {
                     e.consume();
-                    reset(scene);
+                    resetState();
                 } else if (introVisible && e.getCode() == KeyCode.ENTER) {
                     e.consume();
                     startGame();
@@ -119,21 +149,31 @@ public class Game {
 
             scene.setOnMouseClicked(e -> {
                 if (!introVisible) return;
-                if (e.getX() >= btnX && e.getX() <= btnX+btnW && e.getY() >= btnY && e.getY() <= btnY+btnH) {
+                if (isStartButtonHit(e.getX(), e.getY())) {
                     startGame();
                 }
             });
 
             hotkeysInstalled = true;
         }
+
+        scene.getRoot().requestFocus();
     }
 
-    public void start(){
+    public void start() {
+        startLoop();
+    }
+
+    public void startLoop() {
         loop = new AnimationTimer() {
-            @Override public void handle(long now) {
-                if (lastNs == 0) lastNs = now;
+            @Override
+            public void handle(long now) {
+                if (lastNs == 0L) {
+                    lastNs = now;
+                }
                 double dt = (now - lastNs) / 1_000_000_000.0;
                 lastNs = now;
+
                 update(dt);
                 render();
             }
@@ -141,9 +181,32 @@ public class Game {
         loop.start();
     }
 
+    public void stopLoop() {
+        if (loop != null) {
+            loop.stop();
+        }
+    }
+
+    public boolean canReset() {
+        return true;
+    }
+
+    public void resetState() {
+        initCoreState();
+        if (scene != null) {
+            input.attach(scene);
+            scene.getRoot().requestFocus();
+        }
+    }
+
     private void layoutStartButton() {
-        btnX = C.W/2.0 - btnW/2.0;
-        btnY = C.H/2.0 + 80;
+        btnX = C.W / 2.0 - btnW / 2.0;
+        btnY = C.H / 2.0 + 80;
+    }
+
+    private boolean isStartButtonHit(double x, double y) {
+        return x >= btnX && x <= btnX + btnW
+                && y >= btnY && y <= btnY + btnH;
     }
 
     private void startGame() {
@@ -153,7 +216,9 @@ public class Game {
         sayPrincess("save my life plz!");
     }
 
-    private void spawnNextMonster() { currentMonster = EntityFactory.monster(C.W, C.H); }
+    private void spawnNextMonster() {
+        currentMonster = EntityFactory.monster(C.W, C.H);
+    }
 
     private void spawnBossOnly() {
         boss = EntityFactory.boss(C.W, C.H);
@@ -161,16 +226,30 @@ public class Game {
         state = GameState.BOSS_FIGHT;
     }
 
-    private void update(double dt){
-        if (state==GameState.LOST || state==GameState.WON) return;
+    private void update(double dt) {
+        if (state == GameState.LOST || state == GameState.WON) {
+            return;
+        }
 
         if (introVisible) {
             updateBubbles(dt);
             return;
         }
 
-        double prevX = hero.x(), prevY = hero.y();
+        updateHeroMovement(dt);
+        updateEnemyShooting(dt);
+        updateFireballs(dt);
+        checkCollisions();
+        updateRandomQuips(dt);
+        updateBubbles(dt);
+    }
+
+    private void updateHeroMovement(double dt) {
+        double prevX = hero.x();
+        double prevY = hero.y();
+
         input.update(dt);
+
         if (insideLockedCell(hero.x(), hero.y())) {
             hero.setPos(prevX, prevY);
             tSinceHelp += dt;
@@ -181,121 +260,213 @@ public class Game {
         } else {
             tSinceHelp = Math.min(tSinceHelp + dt, HELP_COOLDOWN);
         }
+    }
 
+    private void updateEnemyShooting(double dt) {
         if (currentMonster != null) {
-            currentMonster.shooting().tryShoot(currentMonster, hero.x(), hero.y(), dt)
-                    .ifPresent(fireballs::add);
-        }
-        if (boss != null) {
-            boss.shooting().tryShoot(boss, hero.x(), hero.y(), dt)
+            currentMonster.shooting()
+                    .tryShoot(currentMonster, hero.x(), hero.y(), dt)
                     .ifPresent(fireballs::add);
         }
 
+        if (boss != null) {
+            boss.shooting()
+                    .tryShoot(boss, hero.x(), hero.y(), dt)
+                    .ifPresent(fireballs::add);
+        }
+    }
+
+    private void updateFireballs(double dt) {
         Iterator<Fireball> it = fireballs.iterator();
-        while (it.hasNext()){
-            var fb = it.next();
+        while (it.hasNext()) {
+            Fireball fb = it.next();
             fb.update(dt);
-            if (fb.outOf(C.W, C.H)) it.remove();
-            else if (hero.hits(fb)) {
+
+            if (fb.outOf(C.W, C.H)) {
+                it.remove();
+                continue;
+            }
+
+            if (hero.hits(fb)) {
                 bus.publish(new GameEvent.HeroHit());
                 it.remove();
             }
         }
-
-        var touch = new OnTouch(
-                hero,
-                bus,
-                defeated,
-                princess != null && !princess.isLocked()
-        );
-
-        if (currentMonster != null) currentMonster.accept(touch);
-        if (boss != null)            boss.accept(touch);
-        if (princess != null)        princess.accept(touch);
-
-        for (var fb : fireballs) fb.accept(touch);
-
-        tSinceRandom += dt;
-        if (tSinceRandom > 7.0) {
-            maybeRandomQuip();
-            tSinceRandom = 0.0;
-        }
-
-        updateBubbles(dt);
     }
 
-    private void updateBubbles(double dt){
+    private void checkCollisions() {
+        if (currentMonster != null && hero.hits(currentMonster)) {
+            currentMonster = null;
+            bus.publish(new GameEvent.MonsterDefeated(defeated + 1));
+        }
+
+        if (boss != null && hero.hits(boss)) {
+            boss = null;
+            bus.publish(new GameEvent.BossDefeated());
+        }
+
+        if (princess != null && !princess.isLocked() && hero.hits(princess)) {
+            bus.publish(new GameEvent.PrincessSaved());
+        }
+    }
+
+    private void updateRandomQuips(double dt) {
+        tSinceRandom += dt;
+        if (tSinceRandom <= 7.0) {
+            return;
+        }
+
+        tSinceRandom = 0.0;
+        maybeRandomQuip();
+    }
+
+    private void updateBubbles(double dt) {
         Iterator<Bubble> it = bubbles.iterator();
-        while (it.hasNext()){
+        while (it.hasNext()) {
             Bubble b = it.next();
             b.addTime(dt);
-            if (b.time() >= b.duration()) it.remove();
+            if (b.time() >= b.duration()) {
+                it.remove();
+            }
         }
     }
 
     private void maybeRandomQuip() {
         int who = ThreadLocalRandom.current().nextInt(3);
         switch (who) {
-            case 0 -> sayHero(HERO_RANDOM[ThreadLocalRandom.current().nextInt(HERO_RANDOM.length)]);
-            case 1 -> sayPrincess(PRINCESS_RANDOM[ThreadLocalRandom.current().nextInt(PRINCESS_RANDOM.length)]);
-            case 2 -> { if (boss != null) sayBoss(BOSS_RANDOM[ThreadLocalRandom.current().nextInt(BOSS_RANDOM.length)]); }
+            case 0 -> sayHero(randomFrom(HERO_RANDOM));
+            case 1 -> sayPrincess(randomFrom(PRINCESS_RANDOM));
+            case 2 -> {
+                if (boss != null && BOSS_RANDOM.length > 0) {
+                    sayBoss(randomFrom(BOSS_RANDOM));
+                }
+            }
         }
     }
 
-    private boolean insideLockedCell(double hx, double hy) {
-        if (princess == null || !princess.isLocked()) return false;
-        double halfW = princess.r() + LOCK_PAD;
-        double halfH = princess.r() + LOCK_PAD;
-        return Math.abs(hx - princess.x()) <= halfW && Math.abs(hy - princess.y()) <= halfH;
+    private String randomFrom(String[] arr) {
+        if (arr.length == 0) {
+            return "";
+        }
+        int idx = ThreadLocalRandom.current().nextInt(arr.length);
+        return arr[idx];
     }
 
-    private void render(){
-        g.setFill(Color.web("#222"));
-        g.fillRect(0,0,C.W,C.H);
+    private boolean insideLockedCell(double hx, double hy) {
+        if (princess == null || !princess.isLocked()) {
+            return false;
+        }
+        double halfW = princess.r() + LOCK_PAD;
+        double halfH = princess.r() + LOCK_PAD;
+        return Math.abs(hx - princess.x()) <= halfW
+                && Math.abs(hy - princess.y()) <= halfH;
+    }
 
+    private void render() {
+        drawBackground();
+        drawHud();
+
+        drawHero();
+        drawCurrentMonster();
+        drawBoss();
+        drawPrincess();
+        drawFireballs();
+        drawBubbles();
+
+        if (introVisible) {
+            drawIntro();
+        }
+
+        if (state == GameState.LOST) {
+            centerMsg("YOU DIED! Press R to restart");
+        } else if (state == GameState.WON) {
+            centerMsg("YOU SAVED THE PRINCESS! Press R to restart");
+        }
+    }
+
+    private void drawBackground() {
+        g.setFill(Color.web("#222"));
+        g.fillRect(0, 0, C.W, C.H);
+    }
+
+    private void drawHud() {
         g.setFill(Color.WHITE);
         g.fillText("Defeated: " + defeated + "/" + C.MONSTERS_TOTAL, 12, 20);
         g.fillText("State: " + state, 12, 40);
         g.fillText("R: Restart", 12, 60);
-
-        drawCircle(hero.x(), hero.y(), hero.r(), Color.DODGERBLUE);
-
-        if (currentMonster != null){
-            drawCircle(currentMonster.x(), currentMonster.y(), currentMonster.r(), Color.RED);
-            double ratio = currentMonster.shooting().cooldownRatio();
-            drawReloadBar(currentMonster.x(), currentMonster.y() - currentMonster.r() - 10, 40, 6, ratio);
-        }
-
-        if (boss != null){
-            drawCircle(boss.x(), boss.y(), boss.r(), Color.CRIMSON);
-            double ratio = boss.shooting().cooldownRatio();
-            drawReloadBar(boss.x(), boss.y() - boss.r() - 12, 60, 8, ratio);
-        }
-
-        if (princess != null){
-            drawCircle(princess.x(), princess.y(), princess.r(), Color.HOTPINK);
-            if (princess.isLocked()) {
-                drawDashedRoundedRect(princess.x(), princess.y(), princess.r() + LOCK_PAD, princess.r() + LOCK_PAD, LOCK_ARC, LOCK_THICK);
-            }
-        }
-
-        g.setFill(Color.ORANGE);
-        for (var fb : fireballs) g.fillOval(fb.x()-fb.r(), fb.y()-fb.r(), fb.r()*2, fb.r()*2);
-
-        drawBubbles();
-
-        if (introVisible) drawIntro();
-
-        if (state==GameState.LOST) centerMsg("YOU DIED! Press R to restart");
-        else if (state==GameState.WON) centerMsg("YOU SAVED THE PRINCESS! Press R to restart");
     }
 
-    private void drawBubbles(){
-        for (var b : bubbles){
-            var anchor = b.anchor();
-            double ax = anchor.x(), ay = anchor.y();
+    private void drawHero() {
+        drawCircle(hero.x(), hero.y(), hero.r(), Color.DODGERBLUE);
+    }
 
-            int dir = (anchor == princess) ? +1 : -1;      // princess: below; others: above
+    private void drawCurrentMonster() {
+        if (currentMonster == null) {
+            return;
+        }
+
+        drawCircle(currentMonster.x(), currentMonster.y(), currentMonster.r(), Color.RED);
+
+        double ratio = currentMonster.shooting().cooldownRatio();
+        drawReloadBar(
+                currentMonster.x(),
+                currentMonster.y() - currentMonster.r() - 10,
+                40,
+                6,
+                ratio
+        );
+    }
+
+    private void drawBoss() {
+        if (boss == null) {
+            return;
+        }
+
+        drawCircle(boss.x(), boss.y(), boss.r(), Color.CRIMSON);
+
+        double ratio = boss.shooting().cooldownRatio();
+        drawReloadBar(
+                boss.x(),
+                boss.y() - boss.r() - 12,
+                60,
+                8,
+                ratio
+        );
+    }
+
+    private void drawPrincess() {
+        if (princess == null) {
+            return;
+        }
+
+        drawCircle(princess.x(), princess.y(), princess.r(), Color.HOTPINK);
+
+        if (princess.isLocked()) {
+            drawDashedRoundedRect(
+                    princess.x(),
+                    princess.y(),
+                    princess.r() + LOCK_PAD,
+                    princess.r() + LOCK_PAD,
+                    LOCK_ARC,
+                    LOCK_THICK
+            );
+        }
+    }
+
+    private void drawFireballs() {
+        g.setFill(Color.ORANGE);
+        for (Fireball fb : fireballs) {
+            g.fillOval(fb.x() - fb.r(), fb.y() - fb.r(), fb.r() * 2, fb.r() * 2);
+        }
+    }
+
+    private void drawBubbles() {
+        for (Bubble b : bubbles) {
+            Entity anchor = b.anchor();
+            double ax = anchor.x();
+            double ay = anchor.y();
+
+            int dir = (anchor == princess) ? +1 : -1;
             double baseOffset = anchor.r() + 28;
 
             String text = b.text();
@@ -305,11 +476,10 @@ public class Game {
             double px = ax + b.offX();
             double py = ay + dir * baseOffset + b.offY();
 
-            // keep fully on-screen
             px = Math.max(8, Math.min(px, C.W - w - 8));
             py = Math.max(8, Math.min(py, C.H - h - 8));
 
-            g.setFill(Color.rgb(0,0,0,0.55));
+            g.setFill(Color.rgb(0, 0, 0, 0.55));
             g.fillRoundRect(px, py, w, h, 10, 10);
             g.setStroke(Color.WHITE);
             g.strokeRoundRect(px, py, w, h, 10, 10);
@@ -318,27 +488,38 @@ public class Game {
         }
     }
 
-    private void drawIntro(){
-        double w = C.W * 0.72, h = C.H * 0.62;
-        double x = (C.W - w)/2.0, y = (C.H - h)/2.0 - 20;
+    private void drawIntro() {
+        double w = C.W * 0.72;
+        double h = C.H * 0.62;
+        double x = (C.W - w) / 2.0;
+        double y = (C.H - h) / 2.0 - 20;
 
-        g.setFill(Color.rgb(0,0,0,0.7));
+        g.setFill(Color.rgb(0, 0, 0, 0.7));
         g.fillRoundRect(x, y, w, h, 18, 18);
         g.setStroke(Color.WHITE);
         g.strokeRoundRect(x, y, w, h, 18, 18);
 
-        double tx = x + 28, ty = y + 36;
+        double tx = x + 28;
+        double ty = y + 36;
         g.setFill(Color.WHITE);
-        g.fillText("How to Play", tx, ty); ty += 26;
-        g.fillText("Goal: Defeat 5 monsters, then the Boss. Reach the Princess to win.", tx, ty); ty += 22;
-        g.fillText("Controls: Move with Arrow keys or WASD. Press R to restart.", tx, ty); ty += 22;
-        g.fillText("The Princess is locked behind a dashed barrier. Defeat the Boss to unlock.", tx, ty); ty += 32;
+        g.fillText("How to Play", tx, ty);
+        ty += 26;
+        g.fillText("Goal: Defeat 5 monsters, then the Boss. Reach the Princess to win.", tx, ty);
+        ty += 22;
+        g.fillText("Controls: Move with Arrow keys or WASD. Press R to restart.", tx, ty);
+        ty += 22;
+        g.fillText("The Princess is locked behind a dashed barrier. Defeat the Boss to unlock.", tx, ty);
+        ty += 32;
 
-        g.fillText("Tips:", tx, ty); ty += 20;
-        g.fillText("• Touch monsters/boss to defeat them.", tx, ty); ty += 18;
-        g.fillText("• Avoid fireballs. One hit and you lose.", tx, ty); ty += 18;
+        g.fillText("Tips:", tx, ty);
+        ty += 20;
+        g.fillText("• Touch monsters/boss to defeat them.", tx, ty);
+        ty += 18;
+        g.fillText("• Avoid fireballs. One hit and you lose.", tx, ty);
+        ty += 18;
 
-        double bx = btnX, by = btnY;
+        double bx = btnX;
+        double by = btnY;
         g.setFill(Color.DARKSLATEGRAY);
         g.fillRoundRect(bx, by, btnW, btnH, 10, 10);
         g.setStroke(Color.WHITE);
@@ -347,17 +528,22 @@ public class Game {
         g.fillText("Start (Enter)", bx + 54, by + 30);
     }
 
-    private void drawCircle(double x, double y, double r, Color c){
+    private void drawCircle(double x, double y, double r, Color c) {
         g.setFill(c);
-        g.fillOval(x-r, y-r, r*2, r*2);
+        g.fillOval(x - r, y - r, r * 2, r * 2);
     }
 
-    private void drawReloadBar(double cx, double cy, double w, double h, double ratio){
-        double x = cx - w/2, y = cy - h/2;
+    private void drawReloadBar(double cx, double cy, double w, double h, double ratio) {
+        double x = cx - w / 2;
+        double y = cy - h / 2;
+
         g.setFill(Color.GRAY);
         g.fillRoundRect(x, y, w, h, h, h);
+
+        double clamped = Math.max(0, Math.min(1, ratio));
         g.setFill(Color.LIME);
-        g.fillRoundRect(x, y, w * Math.max(0, Math.min(1, ratio)), h, h, h);
+        g.fillRoundRect(x, y, w * clamped, h, h, h);
+
         g.setStroke(Color.BLACK);
         g.strokeRoundRect(x, y, w, h, h, h);
     }
@@ -366,63 +552,84 @@ public class Game {
         g.setStroke(Color.GRAY);
         g.setLineWidth(thickness);
         g.setLineDashes(14, 10);
-        double x = cx - halfW, y = cy - halfH;
+
+        double x = cx - halfW;
+        double y = cy - halfH;
         g.strokeRoundRect(x, y, halfW * 2, halfH * 2, arc, arc);
+
         g.setLineDashes(null);
         g.setLineWidth(1);
     }
 
-    private void centerMsg(String s){
+    private void centerMsg(String s) {
         g.setFill(Color.WHITE);
-        g.fillText(s, C.W/2 - 120, C.H/2);
-    }
-
-    private void reset(Scene scene){
-        fireballs.clear();
-        defeated = 0;
-        state = GameState.SPAWNING;
-
-        hero = EntityFactory.hero(C.W, C.H);
-        input = new InputHandler(hero, new UnifiedKeyAdapter(new ArrowKeyAdapter(), new WASDKeyAdapter()));
-        input.attach(scene);                   // rebind movement ONLY
-
-        currentMonster = null;
-        boss = null;
-
-        princess = EntityFactory.princess(C.W, C.H);
-        princess.setLocked(true);
-
-        // intro shows only once: keep it hidden after the first start
-        introVisible = introShown ? false : true;
-        if (introVisible) layoutStartButton();
-
-        bubbles.clear();
-
-        spawnNextMonster();
-        state = GameState.RUNNING;
-
-        scene.getRoot().requestFocus();
+        g.fillText(s, C.W / 2 - 120, C.H / 2);
     }
 
     private static final class Bubble {
         private final Entity anchor;
         private final String text;
-        private final double offX, offY, duration;
+        private final double offX;
+        private final double offY;
+        private final double duration;
         private double time;
 
-        Bubble(Entity anchor, String text, double offX, double offY, double duration, double time) {
-            this.anchor = anchor; this.text = text; this.offX = offX; this.offY = offY; this.duration = duration; this.time = time;
+        Bubble(Entity anchor,
+               String text,
+               double offX,
+               double offY,
+               double duration,
+               double time) {
+            this.anchor = anchor;
+            this.text = text;
+            this.offX = offX;
+            this.offY = offY;
+            this.duration = duration;
+            this.time = time;
         }
-        Entity anchor(){ return anchor; }
-        String text(){ return text; }
-        double offX(){ return offX; }
-        double offY(){ return offY; }
-        double duration(){ return duration; }
-        double time(){ return time; }
-        void addTime(double dt){ this.time += dt; }
+
+        Entity anchor() {
+            return anchor;
+        }
+
+        String text() {
+            return text;
+        }
+
+        double offX() {
+            return offX;
+        }
+
+        double offY() {
+            return offY;
+        }
+
+        double duration() {
+            return duration;
+        }
+
+        double time() {
+            return time;
+        }
+
+        void addTime(double dt) {
+            this.time += dt;
+        }
     }
 
-    private void sayHero(String text){ bubbles.add(new Bubble(hero, text, 0, 0, BUBBLE_TIME, 0)); }
-    private void sayPrincess(String text){ bubbles.add(new Bubble(princess, text, 0, 0, BUBBLE_TIME, 0)); }
-    private void sayBoss(String text){ if (boss!=null) bubbles.add(new Bubble(boss, text, 0, 0, BUBBLE_TIME, 0)); }
+    private void sayHero(String text) {
+        bubbles.add(new Bubble(hero, text, 0, 0, BUBBLE_TIME, 0));
+    }
+
+    private void sayPrincess(String text) {
+        if (princess != null) {
+            bubbles.add(new Bubble(princess, text, 0, 0, BUBBLE_TIME, 0));
+        }
+    }
+
+    private void sayBoss(String text) {
+        if (boss != null) {
+            bubbles.add(new Bubble(boss, text, 0, 0, BUBBLE_TIME, 0));
+        }
+    }
 }

@@ -19,7 +19,6 @@ public class Fireball extends CircleEntity {
         return new Fireball(sx, sy, r, vx, vy);
     }
 
-    // Create a rotated twin for small spread angles (+/- degrees)
     public Fireball withSpread(double deg){
         double rad = Math.toRadians(deg);
         double cos = Math.cos(rad), sin = Math.sin(rad);

@@ -16,9 +16,9 @@ public final class GameConfig {
     public final double FIREBALL_RADIUS = 6;
     public final double FIREBALL_SPEED = 240;
 
-    public final double BOSS_FIREBALL_RADIUS = 16; // bigger
+    public final double BOSS_FIREBALL_RADIUS = 16;
     public final double BOSS_FIREBALL_SPEED  = 240;
-    public final double BOSS_INITIAL_DELAY = 2.0; // seconds before first shot
+    public final double BOSS_INITIAL_DELAY = 2.0;
 
     public final double MONSTER_COOLDOWN = 1.2;
     public final double BOSS_COOLDOWN    = 0.9;
