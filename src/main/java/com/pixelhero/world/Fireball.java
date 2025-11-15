@@ -1,11 +1,15 @@
 package com.pixelhero.world;
 
+import com.pixelhero.patterns.visitor.TouchVisitor;
+
 public class Fireball extends CircleEntity {
     private double vx, vy;
 
     private Fireball(double x, double y, double r, double vx, double vy) {
         super(x,y,r); this.vx=vx; this.vy=vy;
     }
+
+    @Override public void accept(TouchVisitor v) {v.visit(this);}
 
     public static Fireball towards(double sx, double sy, double tx, double ty, double speed, double r){
         double dx = tx - sx, dy = ty - sy;

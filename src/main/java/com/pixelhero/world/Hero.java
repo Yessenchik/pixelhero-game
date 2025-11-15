@@ -2,6 +2,7 @@ package com.pixelhero.world;
 
 import com.pixelhero.core.GameConfig;
 import com.pixelhero.core.Time;
+import com.pixelhero.patterns.visitor.TouchVisitor;
 
 public class Hero extends CircleEntity {
     public Hero(double x, double y, double r) { super(x,y,r); }
@@ -16,4 +17,6 @@ public class Hero extends CircleEntity {
         x = Time.clamp(x, r, GameConfig.get().W - r);
         y = Time.clamp(y, r, GameConfig.get().H - r);
     }
+
+    @Override public void accept(TouchVisitor v) { v.visit(this); }
 }
